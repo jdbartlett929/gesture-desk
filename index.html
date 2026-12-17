@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#171b23" />
+  <meta name="description" content="Draw with your hands. A private, browser-based hand-tracking sketch workspace." />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <title>GestureDesk | Gesture drawing studio</title>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="GestureDesk home"><img src="./favicon.svg" alt="" width="32" height="32" /><span>gesture<span class="brand-accent">desk</span></span></a>
+    <div class="top-center">Workspace <span>/</span> Sketch studio</div>
+    <a class="source" href="https://github.com/jdbartlett929/gesture-desk" target="_blank" rel="noopener noreferrer">Source code <span aria-hidden="true">↗</span></a>
+  </header>
+  <main class="container">
+    <section class="intro" aria-labelledby="title">
+      <div><p class="eyebrow"><span class="status-light"></span> ON-DEVICE COMPUTER VISION</p><h1 id="title">Draw in the air.</h1><p>Turn hand movements into ink with a live, browser-based gesture engine.</p></div>
+      <div class="mode-selector" aria-label="Input source">
+        <button type="button" id="demo" aria-pressed="true">Demo</button>
+        <button type="button" id="camera" aria-pressed="false">Camera</button>
+        <button type="button" id="video-button" aria-pressed="false">Video file</button>
+        <input id="video-file" type="file" accept="video/*" hidden />
+      </div>
+    </section>
+    <div class="workspace">
+      <section class="studio" aria-label="Sketch canvas">
+        <div class="panel-header"><div><span class="document-icon" aria-hidden="true">□</span><strong>Untitled study</strong><span class="muted">/ Sketch 01</span></div><div class="panel-actions"><button type="button" id="undo" aria-label="Undo last stroke">↶ <span>Undo</span></button><button type="button" id="clear">Clear</button><button id="download" class="dark-button" type="button">Export <span aria-hidden="true">↓</span></button></div></div>
+        <div class="canvas-wrap"><canvas width="960" height="600" id="drawing" tabindex="0" aria-label="Drawing canvas. Use mouse or touch to draw. Keyboard: arrow keys move, Enter toggles drawing, Escape stops." aria-describedby="canvas-help"></canvas><div class="canvas-meta"><span>960 × 600</span><span>GESTURE CANVAS</span></div></div>
+        <div class="studio-footer">
+          <div class="swatch-group"><span class="control-label">Ink</span><button class="swatch selected" style="--ink:#4d55a8" data-color="#4d55a8" aria-label="Indigo" aria-pressed="true"></button><button class="swatch" style="--ink:#171b23" data-color="#171b23" aria-label="Charcoal" aria-pressed="false"></button><button class="swatch" style="--ink:#ed795c" data-color="#ed795c" aria-label="Coral" aria-pressed="false"></button><button class="swatch" style="--ink:#34796e" data-color="#34796e" aria-label="Teal" aria-pressed="false"></button><button class="swatch" style="--ink:#a16b23" data-color="#a16b23" aria-label=" ochre" aria-pressed="false"></button></div>
+          <label for="ink-width" class="width-control"><span class="control-label">Width</span><input id="ink-width" type="range" min="2" max="20" value="5" /><output id="width-value">5 px</output></label>
+          <span id="stroke-count" class="stroke-count">0 strokes</span>
+        </div>
+        <p id="canvas-help" class="helper">Draw with mouse or touch. Keyboard: arrow keys move, Enter starts/stops ink, Esc releases.</p>
+      </section>
+      <aside class="inspector" aria-label="Hand tracking controls">
+        <section class="tracking-card"><div class="heading-row"><h2>Hand tracking</h2><span id="mode-badge" class="badge">SYNTHETIC DEMO</span></div>
+          <canvas id="preview" width="640" height="400" aria-label="Hand landmarks visualization"></canvas>
+          <div class="track-status"><div><span class="control-label">Gesture</span><div id="gesture-name" class="gesture-name">Pinch</div></div><div id="gesture-symbol" class="gesture-symbol" aria-hidden="true">◎</div></div>
+          <div class="meter"><div id="pinch-meter"></div></div><div class="meter-label"><span>Thumb–index gap</span><strong id="pinch-value">0.10× palm</strong></div>
+          <div class="metrics"><div><span>Landmarks</span><strong id="landmarks">21 / 21</strong></div><div><span>Frame rate</span><strong id="fps">Sample</strong></div></div>
+          <button id="play-demo" class="primary-button" type="button">▶&nbsp; Replay guided demo</button>
+          <button id="stop-input" class="primary-button" type="button" hidden>Stop tracking</button>
+          <p id="status" class="status" role="status" aria-live="polite">Example sketch from synthetic landmarks. Replay to see the gesture engine in action.</p>
+        </section>
+        <section class="guide"><h2>Gesture shortcuts</h2><ul><li><span class="guide-icon">◎</span><span><strong>Pinch</strong><small>Touch thumb + index to draw</small></span><span class="key">DRAW</span></li><li><span class="guide-icon">↖</span><span><strong>Release</strong><small>Separate fingers to move freely</small></span><span class="key">HOVER</span></li><li><span class="guide-icon">Ⅱ</span><span><strong>Two fingers</strong><small>Hold index + middle for 0.65 s</small></span><span class="key">UNDO</span></li></ul></section>
+      </aside>
+    </div>
+    <footer><span><span class="status-light"></span> Video stays on your device. Model files download on first use.</span><span>MediaPipe Hand Landmarker · WebAssembly</span></footer>
+  </main>
+  <video id="video" playsinline muted hidden></video>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
