@@ -1,6 +1,7 @@
+import { demoHand } from './fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyGesture, createController, demoHand } from '../src/gestures.js';
+import { classifyGesture, createController } from '../src/gestures.js';
 
 function hand(kind = 'hover', x = 0.5, y = 0.4) {
   return demoHand(x, y, kind);

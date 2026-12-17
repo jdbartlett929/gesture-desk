@@ -1,6 +1,7 @@
+import { loadModel } from './model.js';
 import './styles.css';
-import { createController, demoHand, handConnections } from './gestures.js';
-import { sampleStrokes } from './example.js';
+import { createController, classifyGesture, handConnections } from './gestures.js';
+import sample from './hand.json';
 
 const byId = (id) => document.getElementById(id);
 const canvas = byId('drawing');
@@ -8,11 +9,13 @@ const ctx = canvas.getContext('2d');
 const preview = byId('preview');
 const previewCtx = preview.getContext('2d');
 const video = byId('video');
+const recording = byId('recording');
+let recordingFrame = null, frameCallback;
 const controller = createController();
 
-let strokes = structuredClone(sampleStrokes);
+let strokes = [];
 let currentStroke = null, cursor = null, color = '#4d55a8', width = 5;
-let mode = 'demo', animation = 0, generation = 0, modelPromise;
+let mode = 'demo', animation = 0, generation = 0;
 let pointerId = null, keyboardDrawing = false, demoPlaying = false;
 let videoUrl = null, stream = null;
 
@@ -25,6 +28,9 @@ function renderCanvas(includeCursor = true) {
   ctx.fillStyle = '#deded7';
   for (let x = 16; x < w; x += 22) for (let y = 16; y < h; y += 22) {
     ctx.beginPath(); ctx.arc(x,y,1,0,Math.PI*2); ctx.fill();
+  }
+  if (includeCursor && recordingFrame !== null) {
+    renderPreview(recordingFrame, recording, false, ctx);
   }
   for (const stroke of strokes) {
     if (!stroke.points.length) continue;
@@ -57,38 +63,34 @@ function move(point) { if (currentStroke) currentStroke.points.push(point); }
 function end() { currentStroke = null; keyboardDrawing = false; }
 function undo() { end(); strokes.pop(); renderCanvas(); }
 
-function renderPreview(landmarks, source, mirror = false, synthetic = false) {
-  const w = preview.width, h = preview.height;
-  previewCtx.fillStyle = '#242a38'; previewCtx.fillRect(0,0,w,h);
+function renderPreview(landmarks, source, mirror = false, target = previewCtx) {
+  const { width:w, height:h } = target.canvas;
+  target.fillStyle = '#242a38'; target.fillRect(0,0,w,h);
   let rect = {x:0,y:0,w,h};
   if (source?.videoWidth) {
     const scale = Math.min(w/source.videoWidth,h/source.videoHeight);
     const rw = source.videoWidth*scale, rh = source.videoHeight*scale;
     rect = {x:(w-rw)/2,y:(h-rh)/2,w:rw,h:rh};
-    previewCtx.save();
-    if (mirror) { previewCtx.translate(w,0); previewCtx.scale(-1,1); }
-    previewCtx.drawImage(source,rect.x,rect.y,rw,rh);
-    previewCtx.restore();
-    previewCtx.fillStyle = '#12172433'; previewCtx.fillRect(0,0,w,h);
+    target.save();
+    if (mirror) { target.translate(w,0); target.scale(-1,1); }
+    target.drawImage(source,rect.x,rect.y,rw,rh);
+    target.restore();
+    target.fillStyle = '#12172433'; target.fillRect(0,0,w,h);
   } else {
-    previewCtx.strokeStyle='#3a4151'; previewCtx.lineWidth=1;
-    for(let x=0;x<w;x+=40){previewCtx.beginPath();previewCtx.moveTo(x,0);previewCtx.lineTo(x,h);previewCtx.stroke();}
-    for(let y=0;y<h;y+=40){previewCtx.beginPath();previewCtx.moveTo(0,y);previewCtx.lineTo(w,y);previewCtx.stroke();}
+    target.strokeStyle='#3a4151'; target.lineWidth=1;
+    for(let x=0;x<w;x+=40){target.beginPath();target.moveTo(x,0);target.lineTo(x,h);target.stroke();}
+    for(let y=0;y<h;y+=40){target.beginPath();target.moveTo(0,y);target.lineTo(w,y);target.stroke();}
   }
   if (!landmarks?.length) return;
-  let normalized = landmarks;
-  if (synthetic) {
-    // Center and enlarge the schematic, preserving its proportions.
-    const origin = landmarks[8];
-    normalized = landmarks.map(p => ({x:.46+(p.x-origin.x)*2.7,y:.27+(p.y-origin.y)*2.7}));
-  }
   const pixel = p => ({x:rect.x+(mirror?1-p.x:p.x)*rect.w,y:rect.y+p.y*rect.h});
-  previewCtx.lineWidth=3; previewCtx.strokeStyle='#a6adff';
-  for(const [a,b] of handConnections){const p=pixel(normalized[a]),q=pixel(normalized[b]);previewCtx.beginPath();previewCtx.moveTo(p.x,p.y);previewCtx.lineTo(q.x,q.y);previewCtx.stroke();}
-  for(const [i,p] of normalized.entries()){
-    const pt=pixel(p);previewCtx.fillStyle=(i===4||i===8)?'#f5a58c':'#ebebff';previewCtx.beginPath();previewCtx.arc(pt.x,pt.y,(i===4||i===8)?7:4.5,0,Math.PI*2);previewCtx.fill();
+  target.lineWidth=3; target.strokeStyle='#b9caff';
+  target.save();
+  target.shadowColor='#101628'; target.shadowBlur=4;
+  for(const [a,b] of handConnections){const p=pixel(landmarks[a]),q=pixel(landmarks[b]);target.beginPath();target.moveTo(p.x,p.y);target.lineTo(q.x,q.y);target.stroke();}
+  for(const [i,p] of landmarks.entries()){
+    const pt=pixel(p);target.fillStyle=(i===4||i===8)?'#f5a58c':'#ebebff';target.beginPath();target.arc(pt.x,pt.y,(i===4||i===8)?7:4.5,0,Math.PI*2);target.fill();
   }
-  if(synthetic){previewCtx.fillStyle='#c2c9d8';previewCtx.font='14px monospace';previewCtx.fillText('SYNTHETIC LANDMARKS',22,28);previewCtx.fillText('21 POINTS',22,h-22);}
+  target.restore();
 }
 
 function showGesture(state, landmarks, fps) {
@@ -124,63 +126,93 @@ function releaseVideo() {
 function stopInput() {
   generation += 1;
   cancelAnimationFrame(animation); animation=0; demoPlaying=false;
+  recording.pause();
+  recording.cancelVideoFrameCallback?.(frameCallback);
+  recordingFrame=null;
+  byId('study').textContent='Untitled study';
   end(); controller.reset(); cursor=null;
-  releaseVideo();
+  releaseVideo(); renderCanvas();
 }
 function selectMode(next) {
   mode=next;
   for(const [id,kind] of [['demo','demo'],['camera','camera'],['video-button','video']]) byId(id).setAttribute('aria-pressed',String(next===kind));
-  byId('mode-badge').textContent = next==='demo'?'SYNTHETIC DEMO':next==='camera'?'LIVE CAMERA':'LOCAL VIDEO';
+  byId('mode-badge').textContent = next==='demo'?'RECORDED':next==='camera'?'LIVE CAMERA':'LOCAL VIDEO';
   byId('play-demo').hidden=next!=='demo';
   byId('stop-input').hidden=next==='demo';
-  byId('play-demo').textContent='▶  Replay guided demo';
+  byId('play-demo').textContent='▶  Replay recording';
 }
-function readyDemo(message='Example sketch from synthetic landmarks. Replay to see the gesture engine in action.') {
+function readyDemo(message) {
   stopInput(); selectMode('demo');
-  const pose=demoHand(.5,.45,'draw');
-  const state=controller.update(pose,performance.now());
-  controller.reset();
-  renderPreview(pose,null,false,true); showGesture(state,pose,'Sample'); renderCanvas(); status(message);
+  showGesture({kind:'absent'},null,'—');
+  renderPreview(null); status(message);
 }
 
-function replay() {
-  if(demoPlaying){readyDemo('Replay paused. Continue drawing with the pointer or replay again.'); return;}
-  stopInput(); selectMode('demo'); demoPlaying=true; strokes=[];
-  byId('play-demo').textContent='■  Stop replay'; status('Playing a synthetic landmark sequence through the same gesture controller.');
-  let started=null, index=0, lastFrame=-1;
-  // Hold pinch at each starting point to allow debounce, then release between strokes.
-  const sequence=[];
-  for(const stroke of sampleStrokes){
-    const first=stroke.points[0], last=stroke.points.at(-1);
-    for(let j=0;j<3;j++) sequence.push({pose:demoHand(first.x,first.y,'hover'),stroke});
-    for(let j=0;j<4;j++) sequence.push({pose:demoHand(first.x,first.y,'draw'),stroke});
-    for(const point of stroke.points) sequence.push({pose:demoHand(point.x,point.y,'draw'),stroke});
-    for(let j=0;j<3;j++) sequence.push({pose:demoHand(last.x,last.y,'hover'),stroke});
+function replay(still = false) {
+  if (demoPlaying) {
+    recording.pause();
+    demoPlaying=false;
+    byId('play-demo').textContent='▶  Replay recording';
+    status('Recording paused. Export the trace or draw on the canvas.');
+    return;
   }
-  const loop=now=>{
-    started??=now;
-    const target=Math.min(sequence.length,Math.floor((now-started)/22)+1);
-    while(index<target){
-      const frame=sequence[index];
-      const result=handleHand(frame.pose,started+index*22,{},frame.stroke.color,frame.stroke.width);
-      if(index!==lastFrame){renderPreview(frame.pose,null,false,true);showGesture(result,frame.pose,'Sample');lastFrame=index;}
-      index++;
+  stopInput(); selectMode('demo');
+  const token = generation;
+  let last = -1;
+  // Advance by presentation time, including all skipped points in the trace.
+  function present(time) {
+    const index = Math.min(sample.frames.length - 1, Math.round(time * sample.fps));
+    if (index <= last) return;
+    if (last === -1) {
+      strokes=[];
+      byId('study').textContent='Fingertip trace';
     }
-    if(index<sequence.length) animation=requestAnimationFrame(loop);
-    else readyDemo('Replay complete. Your sketch is ready to export or edit.');
+    while (last < index) {
+      const tip = sample.frames[++last][8];
+      if (!tip) end();
+      else if (currentStroke) move(tip);
+      else start(tip);
+      cursor = tip;
+    }
+    recordingFrame=sample.frames[index];
+    renderCanvas();
+    renderPreview(recordingFrame);
+    showGesture(classifyGesture(recordingFrame,{aspect:recording.videoWidth/recording.videoHeight}),
+      recordingFrame, sample.fps+' fps');
+  }
+  function next() {
+    if (token !== generation || !demoPlaying) return;
+    if (recording.requestVideoFrameCallback) {
+      frameCallback=recording.requestVideoFrameCallback((_, frame)=>{
+        if (token !== generation || !demoPlaying) return;
+        present(frame.mediaTime);
+        next();
+      });
+    } else {
+      if (recording.readyState >= 2 && !recording.seeking) present(recording.currentTime);
+      animation=requestAnimationFrame(next);
+    }
+  }
+  recording.onended=()=>{
+    if (token !== generation) return;
+    present(recording.duration);
+    demoPlaying=false; end();
+    byId('play-demo').textContent='▶  Replay recording';
+    status('Trace complete. Export the ink or draw on the canvas.');
   };
-  animation=requestAnimationFrame(loop);
-}
-
-const wasm='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm';
-const model='https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-async function loadModel() {
-  if(!modelPromise) modelPromise=(async()=>{
-    const {FilesetResolver,HandLandmarker}=await import('@mediapipe/tasks-vision');
-    const files=await FilesetResolver.forVisionTasks(wasm);
-    return HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:model,delegate:'CPU'},runningMode:'VIDEO',numHands:1,minHandDetectionConfidence:.55,minHandPresenceConfidence:.55,minTrackingConfidence:.5});
-  })().catch(error=>{modelPromise=null;throw error;});
-  return modelPromise;
+  recording.onseeked=()=>{
+    if (token === generation && still) present(recording.currentTime);
+  };
+  recording.onerror=()=>{
+    if (token === generation) readyDemo('Recording unavailable. Draw manually or choose a different input.');
+  };
+  recording.currentTime=still ? 1.5 : 0;
+  status('Tracing the index fingertip from recorded MediaPipe landmarks. Camera and video use pinch to draw.');
+  if (still) return;
+  demoPlaying=true;
+  byId('play-demo').textContent='Ⅱ  Pause recording';
+  recording.play().then(next).catch(()=>{
+    if (token === generation && demoPlaying) { demoPlaying=false; replay(true); }
+  });
 }
 
 async function startVideo(source, file) {
@@ -197,10 +229,12 @@ async function startVideo(source, file) {
     } else {
       videoUrl=URL.createObjectURL(file); video.src=videoUrl;
     }
-    await video.play();
+    if(source==='camera') await video.play();
     if(token!==generation)return;
     status('Loading the Hand Landmarker model. The initial download may take a moment.');
     const detector=await loadModel();
+    if(token!==generation)return;
+    if(source==='video') await video.play();
     if(token!==generation)return;
     let lastTime=-1,previous=0,fps=0;
     status(source==='camera'?'Tracking locally. Pinch to draw; two fingers held to undo.':'Analyzing your local video. Drawing follows the hands in each decoded frame.');
@@ -220,19 +254,19 @@ async function startVideo(source, file) {
           showGesture(state,landmarks,fps?`${fps.toFixed(1)} fps`:'—');
         }
         animation=requestAnimationFrame(loop);
-      } catch(error){readyDemo(`Tracking stopped: ${error.message}. The guided demo is still available.`);}
+      } catch(error){readyDemo(`Tracking stopped: ${error.message}. The recording is still available.`);}
     };
     animation=requestAnimationFrame(loop);
   } catch(error) {
     if(token!==generation)return;
-    readyDemo(error.name==='NotAllowedError'?'Camera permission was denied. Try a local video or the guided demo.':`Unable to start tracking: ${error.message}. Try the demo or reconnect and retry.`);
+    readyDemo(error.name==='NotAllowedError'?'Camera permission was denied. Try a local video or the recording.':`Unable to start tracking: ${error.message}. Try the demo or reconnect and retry.`);
   }
 }
 
 function pointerPoint(event){const r=canvas.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(event.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(event.clientY-r.top)/r.height))};}
 canvas.addEventListener('pointerdown',event=>{
   if(event.button!==0||pointerId!==null)return;
-  if(mode!=='demo'||demoPlaying) readyDemo('Manual drawing selected.');
+  if(mode!=='demo'||demoPlaying||recordingFrame) readyDemo('Manual drawing selected.');
   pointerId=event.pointerId;canvas.setPointerCapture(event.pointerId);cursor=pointerPoint(event);start(cursor);renderCanvas();
 });
 canvas.addEventListener('pointermove',event=>{if(event.pointerId!==pointerId)return;cursor=pointerPoint(event);move(cursor);renderCanvas();});
@@ -241,7 +275,7 @@ canvas.addEventListener('pointerup',finishPointer);canvas.addEventListener('poin
 canvas.addEventListener('keydown',event=>{
   if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape'].includes(event.key))return;
   event.preventDefault();
-  if(mode!=='demo'||demoPlaying) readyDemo('Keyboard drawing selected.');
+  if(mode!=='demo'||demoPlaying||recordingFrame) readyDemo('Keyboard drawing selected.');
   cursor??={x:.5,y:.5};
   if(event.key==='Enter'){if(keyboardDrawing)end();else{start(cursor);keyboardDrawing=true;}}
   else if(event.key==='Escape'){end();cursor=null;}
@@ -251,14 +285,14 @@ canvas.addEventListener('keydown',event=>{
 canvas.addEventListener('blur',()=>{if(keyboardDrawing){end();cursor=null;renderCanvas();}});
 document.querySelectorAll('.swatch').forEach(button=>button.addEventListener('click',()=>{color=button.dataset.color;document.querySelectorAll('.swatch').forEach(b=>{b.classList.toggle('selected',b===button);b.setAttribute('aria-pressed',String(b===button));});}));
 byId('ink-width').addEventListener('input',event=>{width=Number(event.target.value);byId('width-value').textContent=`${width} px`;});
-byId('undo').addEventListener('click',()=>{if(mode!=='demo'||demoPlaying)readyDemo('Tracking stopped for manual editing.');undo();});
-byId('clear').addEventListener('click',()=>{if(mode!=='demo'||demoPlaying)readyDemo('Tracking stopped for manual editing.');end();strokes=[];cursor=null;renderCanvas();});
+byId('undo').addEventListener('click',()=>{if(mode!=='demo'||demoPlaying||recordingFrame)readyDemo('Tracking stopped for manual editing.');undo();});
+byId('clear').addEventListener('click',()=>{if(mode!=='demo'||demoPlaying||recordingFrame)readyDemo('Tracking stopped for manual editing.');end();strokes=[];cursor=null;renderCanvas();});
 byId('download').addEventListener('click',()=>{renderCanvas(false);canvas.toBlob(blob=>{if(blob){const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='gesture-desk-sketch.png';link.click();setTimeout(()=>URL.revokeObjectURL(url),1500);}});renderCanvas();});
 byId('camera').addEventListener('click',()=>startVideo('camera'));
 byId('video-button').addEventListener('click',()=>byId('video-file').click());
 byId('video-file').addEventListener('change',event=>{const file=event.target.files[0];if(file)startVideo('video',file);event.target.value='';});
-byId('demo').addEventListener('click',()=>readyDemo('Guided demo ready. Replay the sample or draw manually.'));
-byId('play-demo').addEventListener('click',replay);
+byId('demo').addEventListener('click',()=>{ if(!demoPlaying) replay(); });
+byId('play-demo').addEventListener('click',()=>replay());
 byId('stop-input').addEventListener('click',()=>readyDemo('Tracking stopped. Your sketch is preserved.'));
 window.addEventListener('pagehide',stopInput);
-readyDemo();
+replay(matchMedia('(prefers-reduced-motion: reduce)').matches);

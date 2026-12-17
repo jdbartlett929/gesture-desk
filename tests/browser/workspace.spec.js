@@ -6,9 +6,11 @@ test('sample workspace, drawing, keyboard, replay, export and camera denial', as
   await context.clearPermissions();
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Draw in the air.' })).toBeVisible();
-  await expect(page.locator('#stroke-count')).toHaveText('6 strokes');
-  await expect(page.locator('#mode-badge')).toHaveText('SYNTHETIC DEMO');
-  await page.screenshot({ path: 'screenshot.png' });
+  await expect(page.locator('#landmarks')).toHaveText('21 / 21');
+  await expect(page.locator('#stroke-count')).toHaveText('1 stroke');
+  await page.getByRole('button', {name:'Pause recording'}).click();
+  await expect(page.locator('#mode-badge')).toHaveText('RECORDED');
+
   const canvas = page.locator('#drawing');
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(page.locator('#stroke-count')).toHaveText('0 strokes');
@@ -25,17 +27,17 @@ test('sample workspace, drawing, keyboard, replay, export and camera denial', as
   const download = page.waitForEvent('download');
   await page.getByRole('button',{name:'Export'}).click();
   expect((await download).suggestedFilename()).toBe('gesture-desk-sketch.png');
-  await page.getByRole('button',{name:'Replay guided demo'}).click();
-  await expect(page.locator('#status')).toContainText('Playing a synthetic');
+  await page.getByRole('button',{name:'Replay recording'}).click();
+  await expect(page.locator('#status')).toContainText('Tracing the index');
   await expect(page.locator('#stroke-count')).toHaveText('1 stroke',{timeout:2500});
-  await page.getByRole('button',{name:'Stop replay'}).click();
-  await expect(page.locator('#status')).toContainText('Replay paused');
+  await page.getByRole('button',{name:'Pause recording'}).click();
+  await expect(page.locator('#status')).toContainText('Recording paused');
   await page.evaluate(() => {
     Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:()=>Promise.reject(new DOMException('Denied','NotAllowedError')),configurable:true});
   });
   await page.getByRole('button',{name:'Camera',exact:true}).click();
   await expect(page.locator('#status')).toContainText('Camera permission was denied');
-  await expect(page.locator('#mode-badge')).toHaveText('SYNTHETIC DEMO');
+  await expect(page.locator('#mode-badge')).toHaveText('RECORDED');
   expect(errors).toEqual([]);
 });
 
@@ -57,4 +59,21 @@ test('opt-in model smoke: load MediaPipe and process a fake camera stream', asyn
   await page.getByRole('button',{name:'Stop tracking'}).click();
   await expect(page.locator('#status')).toContainText('Tracking stopped');
   expect(await page.locator('#video').evaluate(element=>element.srcObject)).toBeNull();
+  await page.locator('#video-file').setInputFiles('public/hand.webm');
+  await expect(page.locator('#mode-badge')).toHaveText('LOCAL VIDEO');
+  await expect(page.locator('#landmarks')).toHaveText('21 / 21');
+  await page.getByRole('button',{name:'Stop tracking'}).click();
+});
+
+test('reduced motion shows a tracked frame, then plays through the full recording', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.goto('/');
+  await expect(page.locator('#landmarks')).toHaveText('21 / 21');
+  await expect(page.locator('#fps')).toHaveText('24 fps');
+  expect(await page.locator('#recording').evaluate(v => v.paused)).toBe(true);
+  await page.screenshot({ path: 'screenshot.png' });
+  await page.getByRole('button', {name:'Replay recording'}).click();
+  await expect(page.locator('#status')).toContainText('Trace complete', {timeout:15000});
+  await expect(page.locator('#stroke-count')).toHaveText('1 stroke');
+  await expect(page.locator('#landmarks')).toHaveText('21 / 21');
 });

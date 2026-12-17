@@ -1,4 +1,5 @@
-import { classifyGesture, createController, demoHand } from '../src/gestures.js';
+import { demoHand } from './fixture.js';
+import { classifyGesture, createController } from '../src/gestures.js';
 
 // Fixed jitter fixture; camera landmark accuracy requires a separate real dataset.
 const frames = [];
